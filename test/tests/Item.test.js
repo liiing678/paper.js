@@ -1721,6 +1721,92 @@ describe('Item', () => {
     equals(item2.globalMatrix, new Matrix(), 'item2.globalMatrix removed')
   })
 
+  test(
+    'Global-to-local round-trip after parent-scale and child-rotate, ' +
+    'repeated across draw cycles',
+    () => {
+      // Verifies that after parent-scale and child-rotate:
+      // 1. globalToLocal / localToGlobal round-trip is exact (matching
+      //    forward / inverse matrices)
+      // 2. Local coordinates change after parent scale (child bounds
+      //    immediately use new proportions)
+      // 3. Results stay consistent across redraw cycles
+      // 4. The same holds in a second iteration (repeat)
+
+      const group = new Group({ applyMatrix: false })
+      const path = new Path.Rectangle({
+        point: [0, 0],
+        size: [100, 100],
+        fillColor: 'red',
+        applyMatrix: false
+      })
+      group.addChild(path)
+
+      // A fixed global point that serves as a probe
+      const globalPoint = new Point(200, 200)
+
+      function roundTrip(item, pt) {
+        const local = item.globalToLocal(pt)
+        const back = item.localToGlobal(local)
+        return { local, back, error: pt.getDistance(back) }
+      }
+
+      // --- Before any transform ---
+      const r1 = roundTrip(path, globalPoint)
+      equals(r1.error, 0, 'Round-trip error before any transform')
+      equals(r1.local, new Point(200, 200), 'Local before any transform')
+
+      // --- After parent scale ---
+      group.scale(2, group.position)
+      const r2 = roundTrip(path, globalPoint)
+      equals(r2.error, 0, 'Round-trip error after parent scale')
+      equals(r1.local.equals(r2.local), false,
+        'Local coordinates changed after parent scale')
+
+      // --- After child rotate ---
+      path.rotate(45)
+      const r3 = roundTrip(path, globalPoint)
+      equals(r3.error, 0, 'Round-trip error after child rotate')
+
+      // --- After redraw, results must stay consistent ---
+      paper.view.update()
+      const r4 = roundTrip(path, globalPoint)
+      equals(r4.error, 0, 'Round-trip error after redraw')
+      equals(r4.local, r3.local, 'Local unchanged after redraw')
+
+      // --- Second iteration: scale parent again ---
+      group.scale(3, group.position)
+      const r5 = roundTrip(path, globalPoint)
+      equals(
+        Math.abs(r5.error) < 1e-12,
+        true,
+        'Round-trip error after second parent scale within epsilon'
+      )
+      equals(r5.local.equals(r3.local), false,
+        'Local changed after second parent scale')
+
+      // --- Second iteration: rotate child again ---
+      path.rotate(30)
+      const r6 = roundTrip(path, globalPoint)
+      equals(
+        Math.abs(r6.error) < 1e-12,
+        true,
+        'Round-trip error after second child rotate within epsilon'
+      )
+
+      // --- After second redraw ---
+      paper.view.update()
+      const r7 = roundTrip(path, globalPoint)
+      equals(
+        Math.abs(r7.error) < 1e-12,
+        true,
+        'Round-trip error after second redraw within epsilon'
+      )
+      equals(r7.local, r6.local,
+        'Local unchanged after second redraw')
+    }
+  )
+
   test('Item#rasterize() with empty bounds', () => {
     new Path.Line([0, 0], [100, 0]).rasterize()
     paper.view.update() // This should not throw
