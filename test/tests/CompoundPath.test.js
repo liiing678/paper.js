@@ -286,4 +286,126 @@ describe('Compound Path', () => {
     compound.smooth()
     equals(() => compound.firstChild.segments[1].handleIn.isZero(), false)
   })
+
+  test('Compound path fill and boolean intersection after reordering children', () => {
+    // Create a compound path with an outer ellipse and a circular hole.
+    // The hole center and four boundary intersection points are sampled
+    // before and after reordering children, for both fill (contains) and
+    // boolean intersection against a covering rectangle.
+    const outer = new Path.Ellipse({
+      center: [200, 200],
+      radius: [120, 80]
+    })
+    const hole = new Path.Circle({
+      center: [200, 200],
+      radius: 40
+    })
+    hole.reverse()
+
+    const compound = new CompoundPath([outer, hole])
+
+    // Sampling points:
+    // - holeCenter: the centre of the hole (must not be filled)
+    // - four points on the hole boundary in cardinal directions
+    const holeCenter = new Point(200, 200)
+    const holeRight = new Point(240, 200)
+    const holeLeft = new Point(160, 200)
+    const holeTop = new Point(200, 160)
+    const holeBottom = new Point(200, 240)
+    // A point in the ring (between outer and hole) that must be filled:
+    const ringPoint = new Point(200, 130)
+
+    // --- Before reorder: fill checks ---
+    equals(() => compound.contains(holeCenter), false,
+      'before reorder: hole center not filled')
+    equals(() => compound.contains(ringPoint), true,
+      'before reorder: ring point filled')
+    equals(() => compound.contains(holeRight), true,
+      'before reorder: hole boundary right')
+    equals(() => compound.contains(holeLeft), true,
+      'before reorder: hole boundary left')
+    equals(() => compound.contains(holeTop), true,
+      'before reorder: hole boundary top')
+    equals(() => compound.contains(holeBottom), true,
+      'before reorder: hole boundary bottom')
+
+    // --- Before reorder: boolean intersection against covering rect ---
+    const coverRect = new Path.Rectangle([50, 50], [300, 300])
+    const resultBefore = compound.intersect(coverRect, { insert: false })
+    equals(() => resultBefore.contains(holeCenter), false,
+      'intersect before reorder: hole center')
+    equals(() => resultBefore.contains(ringPoint), true,
+      'intersect before reorder: ring point')
+    // The intersection result area should match the ring area:
+    const ringArea = Math.abs(outer.area) - Math.abs(hole.area)
+    equals(() => resultBefore.area, ringArea,
+      'intersect before reorder: area matches ring area')
+
+    // --- Reorder children: swap first and second ---
+    compound.insertChild(0, compound.children[1])
+
+    // Verify the children are indeed swapped:
+    equals(
+      () => compound.children[0].isClockwise(),
+      false,
+      'after reorder: first child is the hole (CCW)'
+    )
+    equals(
+      () => compound.children[1].isClockwise(),
+      true,
+      'after reorder: second child is the outer (CW)'
+    )
+
+    // --- After reorder: fill checks (must match before-reorder) ---
+    equals(() => compound.contains(holeCenter), false,
+      'after reorder: hole center not filled')
+    equals(() => compound.contains(ringPoint), true,
+      'after reorder: ring point filled')
+    equals(() => compound.contains(holeRight), true,
+      'after reorder: hole boundary right')
+    equals(() => compound.contains(holeLeft), true,
+      'after reorder: hole boundary left')
+    equals(() => compound.contains(holeTop), true,
+      'after reorder: hole boundary top')
+    equals(() => compound.contains(holeBottom), true,
+      'after reorder: hole boundary bottom')
+
+    // --- After reorder: boolean intersection ---
+    const resultAfter = compound.intersect(coverRect, { insert: false })
+    equals(() => resultAfter.contains(holeCenter), false,
+      'intersect after reorder: hole center')
+    equals(() => resultAfter.contains(ringPoint), true,
+      'intersect after reorder: ring point')
+    equals(() => resultAfter.area, ringArea,
+      'intersect after reorder: area matches ring area')
+
+    // The intersection results before and after reordering must match:
+    equals(() => resultAfter.area, resultBefore.area,
+      'intersect area unchanged by reordering')
+
+    // --- Reorient with nonzero fill rule keeps the hole ---
+    const outer2 = new Path.Ellipse({
+      center: [500, 200],
+      radius: [120, 80]
+    })
+    const hole2 = new Path.Circle({
+      center: [500, 200],
+      radius: 40
+    })
+    // Leave hole2 clockwise: reorient(true) must flip it
+    const compound2 = new CompoundPath([outer2, hole2])
+    compound2.reorient(true)
+    equals(() => compound2.children.length, 2,
+      'reorient(true): both children kept')
+    equals(() => compound2.contains(new Point(500, 200)), false,
+      'reorient(true): hole center empty')
+    equals(() => compound2.contains(new Point(500, 140)), true,
+      'reorient(true): ring filled')
+    const result3 = compound2.intersect(
+      new Path.Rectangle([350, 100], [300, 200]),
+      { insert: false }
+    )
+    equals(() => result3.contains(new Point(500, 200)), false,
+      'reorient(true) intersect: hole center empty')
+  })
 })

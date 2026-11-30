@@ -373,10 +373,20 @@ PathItem.inject(
           // path, e.g. the inside of the path is filled and the outside
           // is not, or vice versa.
           if (isInside(entry1.winding) === isInside(containerWinding)) {
-            entry1.exclude = true
-            // No need to delete excluded entries. Setting to null is
-            // enough, as #setChildren() can handle arrays with gaps.
-            paths[entry1.index] = null
+            // The path doesn't change the fill in its current orientation.
+            // Try flipping it: a path whose opposite orientation changes
+            // the fill where its current one doesn't should be kept.
+            const flippedWinding = 2 * containerWinding - entry1.winding
+            if (isInside(flippedWinding) !== isInside(containerWinding)) {
+              // Flipping makes the path contribute:
+              entry1.winding = flippedWinding
+              path1.setClockwise(!path1.isClockwise())
+            } else {
+              entry1.exclude = true
+              // No need to delete excluded entries. Setting to null is
+              // enough, as #setChildren() can handle arrays with gaps.
+              paths[entry1.index] = null
+            }
           } else {
             // If the containing path is not excluded, we're done
             // searching for the orientation defining path.
