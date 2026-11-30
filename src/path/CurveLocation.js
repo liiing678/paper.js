@@ -61,7 +61,8 @@ const CurveLocation = Base.extend(
       this._overlap = _overlap
       this._distance = _distance
       // The linked intersection location:
-      this._intersection = null
+      this._intersection = null;
+      this._seam = null
     },
 
     _setPath: function (path) {
@@ -141,6 +142,12 @@ const CurveLocation = Base.extend(
       if (path && path._version !== this._version) {
         // If the path's segments have changed, clear the cached time and
         // offset values and force re-fetching of the correct curve.
+        // Save the current point as the seam before clearing, so the
+        // linked intersection can use it to find the correct curve.
+        if (this._intersection && !this._seam) {
+          this._seam = this._point
+          this._intersection._seam = this._point
+        }
         this._time = this._offset = this._curveOffset = this._curve = null
       }
 
@@ -275,6 +282,48 @@ const CurveLocation = Base.extend(
      * @type CurveLocation
      */
     getIntersection: function () {
+      const inter = this._intersection
+      if (inter) {
+        const path = this._path
+        const interPath = inter._path
+        // If either our path or the linked path changed since the
+        // intersection was computed, recalculate the intersection.
+        if (
+          path &&
+          interPath &&
+          (path._version !== this._version ||
+           interPath._version !== inter._version)
+        ) {
+          // Save the split seam before recalculating, so both the
+          // location and its linked intersection have a reference
+          // to the point where the split occurred:
+          if (!this._seam) {
+            this._seam = this._point
+            inter._seam = inter._point
+          }
+          const intersections = path.getIntersections(interPath)
+          // Use the saved seam to find the matching intersection
+          // on the linked path, preferring the one closest to the
+          // original seam point when multiple intersections exist:
+          const seam = this._seam
+          let best = null
+          let bestDist = Infinity
+          for (let i = 0; i < intersections.length; i++) {
+            const loc = intersections[i]
+            const candidate = loc.getPath() === interPath ? loc : loc._intersection
+            if (candidate && candidate.getPath() === interPath) {
+              const dist = seam
+                ? seam.getDistance(candidate.getPoint())
+                : 0
+              if (dist < bestDist) {
+                bestDist = dist
+                best = candidate
+              }
+            }
+          }
+          if (best) this._intersection = best
+        }
+      }
       return this._intersection
     },
 
@@ -322,6 +371,13 @@ const CurveLocation = Base.extend(
       // Change to the newly inserted segment, also adjusts _time.
       if (res) {
         this._setSegment(res._segment1)
+        // Save the split seam on both the location and its linked
+        // intersection, so the intersection state can be tracked
+        // after the split:
+        if (this._intersection) {
+          this._seam = this._point
+          this._intersection._seam = this._point
+        }
       }
       return res
     },
@@ -333,6 +389,13 @@ const CurveLocation = Base.extend(
       if (res) {
         // Set the segment to the end-segment of the path after splitting.
         this._setSegment(path.getLastSegment())
+        // Save the split seam on both the location and its linked
+        // intersection, so the intersection state can be tracked
+        // after the split:
+        if (this._intersection) {
+          this._seam = this._point
+          this._intersection._seam = this._point
+        }
       }
       return res
     },

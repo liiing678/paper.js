@@ -112,5 +112,8 @@
     "paper.js",
     "paperjs"
   ],
-  "packageManager": "pnpm@12.9.0"
+  "packageManager": "pnpm@12.9.0",
+  "dependencies": {
+    "vite": "^8.4.0"
+  }
 }
