@@ -3070,6 +3070,19 @@ const Item = Base.extend(
         // Also, we're removing elements if they don't match _type.
         // Use Base.slice() because items can be an arguments object.
         items = Base.slice(items)
+        // Capture old projects and screen positions before removal,
+        // so we can preserve the visual position across project moves.
+        const oldProjects = []
+        const screenPositions = []
+        for (i = items.length - 1; i >= 0; i--) {
+          item = items[i]
+          oldProjects[i] = item && item._project
+          if (oldProjects[i]) {
+            screenPositions[i] = oldProjects[i]._view._matrix.transform(
+              item.position
+            )
+          }
+        }
         // Remove the items from their parents first, since they might be
         // inserted into their own parents, affecting indices.
         // Use the loop also to filter invalid items.
@@ -3104,6 +3117,13 @@ const Item = Base.extend(
           const name = item._name
           item._parent = this
           item._setProject(project, true)
+          // Preserve screen position when moving to a different project
+          if (oldProjects[i] && oldProjects[i] !== project) {
+            const newPos = project._view._matrix.inverted().transform(
+              screenPositions[i]
+            )
+            if (newPos) item.position = newPos
+          }
           // Set the name again to make sure all name lookup structures
           // are kept in sync.
           if (name) item.setName(name)

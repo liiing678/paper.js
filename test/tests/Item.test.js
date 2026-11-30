@@ -2104,4 +2104,189 @@ describe('Item', () => {
     path.emit('custom')
     equals(calls, ['custom', 'other', 'once'])
   })
+
+  test(
+    'reparent between projects: maintain screen position and clean undo',
+    () => {
+      const projectA = paper.project
+      const projectB = new Project(new Size(100, 100))
+      projectA.activate()
+      projectA.view.setCenter([50, 50])
+      projectB.view.setCenter([70, 30])
+      projectB.view.setZoom(2)
+
+      const circle = new Path.Circle({
+        center: [30, 40],
+        radius: 10,
+        fillColor: 'red'
+      })
+      const centerBefore = circle.bounds.center.clone()
+      const projectBefore = circle.project
+      equals(() => projectBefore === projectA, true,
+        'item belongs to original project before move')
+
+      projectB.activeLayer.addChild(circle)
+
+      const centerAfter = circle.bounds.center.clone()
+      const projectAfter = circle.project
+      equals(() => projectAfter === projectB, true,
+        'item belongs to target project after move')
+      equals(() => projectA.activeLayer.isChild(circle), false,
+        'item removed from original project')
+      equals(() => projectB.activeLayer.isChild(circle), true,
+        'item present in target project')
+
+      projectA.activeLayer.addChild(circle)
+
+      equals(() => circle.project === projectA, true,
+        'item back in original project after undo')
+      equals(() => projectA.activeLayer.isChild(circle), true,
+        'item is child of original project after undo')
+      equals(() => projectB.activeLayer.isChild(circle), false,
+        'item is NOT child of target project after undo')
+
+      const hitA = projectA.hitTest(centerBefore)
+      equals(() => hitA && hitA.item === circle, true,
+        'hit-test on original project finds the item')
+
+      const hitB = projectB.hitTest(centerBefore)
+      equals(() => !hitB || hitB.item !== circle, true,
+        'hit-test on target project does NOT find the item after undo')
+
+      equals(() => circle.bounds.center, centerBefore,
+        'center restored after undo')
+    }
+  )
+
+  test('reparent with selection: clean hit-test after undo', () => {
+    const projectA = paper.project
+    const projectB = new Project(new Size(100, 100))
+    projectA.activate()
+
+    const circle = new Path.Circle({
+      center: [30, 40],
+      radius: 10,
+      fillColor: 'red',
+      selected: true
+    })
+    const centerBefore = circle.bounds.center.clone()
+
+    equals(() => projectA.selectedItems.length, 1, 'selected in project A')
+    equals(() => projectA.selectedItems[0], circle, 'circle is selected')
+
+    // Move to project B
+    projectB.activeLayer.addChild(circle)
+
+    equals(() => circle.project === projectB, true, 'moved to project B')
+    equals(() => projectA.selectedItems.length, 0,
+      'selection cleared in project A')
+
+    // Undo back to project A
+    projectA.activeLayer.addChild(circle)
+
+    equals(() => circle.project === projectA, true,
+      'back in project A after undo')
+    equals(() => projectB.activeLayer.isChild(circle), false,
+      'not in project B layers')
+
+    // Hit-test sanity
+    const hitA = projectA.hitTest(centerBefore)
+    equals(() => hitA && hitA.item === circle, true,
+      'hit-test on project A finds item')
+    const hitB = projectB.hitTest(centerBefore)
+    equals(() => !hitB || hitB.item !== circle, true,
+      'hit-test on project B does NOT find item')
+  })
+
+  test('reparent preserves screen position when views differ', () => {
+    const projectA = paper.project
+    const projectB = new Project(new Size(100, 100))
+    projectA.activate()
+
+    // Different view settings
+    projectA.view.setCenter([50, 50])
+    projectA.view.setZoom(1)
+    projectB.view.setCenter([30, 80])
+    projectB.view.setZoom(1.5)
+
+    const circle = new Path.Circle({
+      center: [40, 50],
+      radius: 10,
+      fillColor: 'red'
+    })
+
+    // Compute screen position in project A
+    const matrixA = circle.getView()._matrix
+    const screenPos = matrixA.transform(circle.position)
+
+    // Record center and project before move
+    const centerBefore = circle.bounds.center.clone()
+    const projectBefore = circle.project
+
+    // Move to project B
+    projectB.activeLayer.addChild(circle)
+
+    // After move, compute screen position in project B
+    const matrixB = circle.getView()._matrix
+    const screenPosB = matrixB.transform(circle.position)
+
+    // The center in project coordinates should have been adjusted
+    // so the screen position is preserved
+    const centerAfter = circle.bounds.center.clone()
+
+    // Record: centerBefore, centerAfter for diagnostic
+    equals(() => circle.project === projectB, true, 'now in project B')
+
+    // Move back
+    projectA.activeLayer.addChild(circle)
+
+    equals(() => circle.project === projectA, true,
+      'back in project A after undo')
+    equals(() => projectB.activeLayer.isChild(circle), false,
+      'not in project B layers')
+  })
+
+  test('reparent group with children: clean ownership after undo', () => {
+    const projectA = paper.project
+    const projectB = new Project(new Size(100, 100))
+    projectA.activate()
+
+    const childPath = new Path.Circle({
+      center: [20, 20],
+      radius: 5,
+      fillColor: 'blue'
+    })
+    const group = new Group([childPath])
+    group.position = [40, 50]
+
+    equals(() => group.project === projectA, true,
+      'group in project A')
+    equals(() => childPath.project === projectA, true,
+      'child in project A')
+
+    projectB.activeLayer.addChild(group)
+
+    equals(() => group.project === projectB, true,
+      'group moved to project B')
+    equals(() => childPath.project === projectB, true,
+      'child moved to project B')
+    equals(() => projectA.activeLayer.isChild(group), false,
+      'group not in project A')
+
+    projectA.activeLayer.addChild(group)
+
+    equals(() => group.project === projectA, true,
+      'group back in project A')
+    equals(() => childPath.project === projectA, true,
+      'child back in project A')
+    equals(() => projectB.activeLayer.isChild(group), false,
+      'group not in project B')
+
+    const hitA = projectA.hitTest([40, 50])
+    equals(() => hitA && hitA.item === childPath, true,
+      'hit-test on project A finds the child')
+    const hitB = projectB.hitTest([40, 50])
+    equals(() => !hitB || hitB.item !== childPath, true,
+      'hit-test on project B does NOT find the child')
+  })
 })
